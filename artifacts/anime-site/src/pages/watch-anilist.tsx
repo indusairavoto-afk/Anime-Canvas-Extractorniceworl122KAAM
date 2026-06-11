@@ -154,10 +154,12 @@ export default function WatchAniList() {
   const [jikanLoading, setJikanLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [lang, setLang] = useState<"SUB" | "DUB">("SUB");
-  const [server, setServer] = useState<"HD-1" | "HD-2" | "HD-3" | "CUSTOM">("HD-1");
+  const [server, setServer] = useState<"HD-1" | "HD-2" | "HD-3" | "GOGO" | "CUSTOM">("HD-1");
   const [customUrl, setCustomUrl] = useState("");
   const [urlTemplate, setUrlTemplate] = useState("");
   const [templateInput, setTemplateInput] = useState("");
+  const [gogoSlug, setGogoSlug] = useState("");
+  const [gogoSlugInput, setGogoSlugInput] = useState("");
   const [epSearch, setEpSearch] = useState("");
   const [epGridView, setEpGridView] = useState(false);
   const [commentText, setCommentText] = useState("");
@@ -214,9 +216,17 @@ export default function WatchAniList() {
     proxyErrRef.current = false;
   }, [animeId, currentEp, lang, server]);
 
+  // Load saved GogoAnimes slug from localStorage when anime changes
+  useEffect(() => {
+    if (!animeId) return;
+    const saved = localStorage.getItem(`na_gogo_${animeId}`) ?? "";
+    setGogoSlug(saved);
+    setGogoSlugInput(saved);
+  }, [animeId]);
+
   // Auto-advance to next HD server after 10 s if still loading
   useEffect(() => {
-    if (iframeLoaded || server === "CUSTOM") return;
+    if (iframeLoaded || server === "CUSTOM" || server === "GOGO") return;
     const timer = setTimeout(() => {
       if (autoRetry < totalHd - 1) {
         setAutoRetry((prev) => prev + 1);
@@ -230,7 +240,7 @@ export default function WatchAniList() {
   useEffect(() => {
     const handler = (evt: MessageEvent) => {
       if (evt.data?.type !== "proxy_error") return;
-      if (server === "CUSTOM") return;
+      if (server === "CUSTOM" || server === "GOGO") return;
       proxyErrRef.current = true;
       if (autoRetry < totalHd - 1) {
         setAutoRetry((prev) => prev + 1);
@@ -452,9 +462,14 @@ export default function WatchAniList() {
             {anime?.idMal ? (
               <>
                 <iframe
-                  key={`${anime.idMal}-${currentEp}-${lang}-${server}-${server === "HD-1" ? autoRetry : ""}-${server === "CUSTOM" ? customUrl : ""}`}
+                  key={`${anime.idMal}-${currentEp}-${lang}-${server}-${server === "HD-1" ? autoRetry : ""}-${server === "CUSTOM" ? customUrl : ""}-${server === "GOGO" ? gogoSlug : ""}`}
                   src={(() => {
                     if (server === "CUSTOM") return customUrl ? `/api/proxy?url=${encodeURIComponent(customUrl)}` : "about:blank";
+                    if (server === "GOGO") {
+                      if (!gogoSlug) return "about:blank";
+                      const gogoUrl = `https://gogoanimes.cv/${gogoSlug}-episode-${currentEp}/`;
+                      return `/api/proxy?url=${encodeURIComponent(gogoUrl)}`;
+                    }
                     const malId = anime.idMal;
                     const dub = lang === "DUB";
                     const idx = server === "HD-3" ? 2 : server === "HD-2" ? 1 : autoRetry;
@@ -640,6 +655,17 @@ export default function WatchAniList() {
                   </button>
                 ))}
               </div>
+              {/* GogoAnimes server */}
+              <button
+                onClick={() => setServer("GOGO")}
+                className={`text-[10px] font-mono px-2.5 py-1 border transition-colors ${
+                  server === "GOGO"
+                    ? "border-orange-400 bg-orange-400 text-black"
+                    : "border-orange-400/30 text-orange-400/60 hover:border-orange-400/70 hover:text-orange-400"
+                }`}
+              >
+                GOGO
+              </button>
               {/* Custom URL server */}
               <button
                 onClick={() => setServer("CUSTOM")}
@@ -653,6 +679,49 @@ export default function WatchAniList() {
               </button>
             </div>
           </div>
+
+          {/* GOGO panel */}
+          {server === "GOGO" && (
+            <div className="border-b border-white/5 bg-orange-400/[0.03] px-4 py-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[9px] font-mono text-orange-400/60 uppercase tracking-widest shrink-0 w-16">Slug</span>
+                <input
+                  value={gogoSlugInput}
+                  onChange={(e) => setGogoSlugInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const s = gogoSlugInput.trim();
+                      setGogoSlug(s);
+                      localStorage.setItem(`na_gogo_${animeId}`, s);
+                      setIframeLoaded(false);
+                    }
+                  }}
+                  placeholder="e.g. rezero-starting-life-in-another-world-season-4"
+                  className="flex-1 bg-white/5 border border-orange-400/20 px-3 py-1.5 text-xs text-white placeholder-white/15 focus:outline-none focus:border-orange-400/50 font-mono"
+                />
+                <button
+                  onClick={() => {
+                    const s = gogoSlugInput.trim();
+                    setGogoSlug(s);
+                    localStorage.setItem(`na_gogo_${animeId}`, s);
+                    setIframeLoaded(false);
+                  }}
+                  className="text-[10px] font-mono px-2.5 py-1.5 border border-orange-400/30 text-orange-400/60 hover:border-orange-400 hover:text-orange-400 transition-colors shrink-0"
+                >
+                  Load
+                </button>
+              </div>
+              {gogoSlug ? (
+                <p className="text-[10px] font-mono text-orange-400/40 pl-[72px]">
+                  → gogoanimes.cv/{gogoSlug}-episode-{currentEp}/
+                </p>
+              ) : (
+                <p className="text-[10px] font-mono text-white/20 pl-[72px]">
+                  Enter the show slug from the gogoanimes.cv URL and press Load.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* DIRECT panel */}
           {server === "CUSTOM" && (
