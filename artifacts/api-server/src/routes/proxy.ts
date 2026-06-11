@@ -124,10 +124,12 @@ router.get("/proxy", async (req, res) => {
 
       const base = `${targetUrl.origin}/`;
 
-      if (/<head[\s>]/i.test(html)) {
-        html = html.replace(/<head([\s>])/i, `<head$1<base href="${base}">`);
+      // Inject <base> before </head> so we never break <head> attributes like profile="..."
+      const baseTag = `<base href="${base}">`;
+      if (/<\/head>/i.test(html)) {
+        html = html.replace(/<\/head>/i, `${baseTag}</head>`);
       } else {
-        html = `<base href="${base}">` + html;
+        html = baseTag + html;
       }
 
       // For gogoanimes.cv — strip website chrome, show video only

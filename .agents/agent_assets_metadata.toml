@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "NMlJJKHpn2GiUBQHZu2wf"
+uri = "file://REPLIT_SETUP.md"
+type = "text"
+title = "Replit Clone & Setup Instructions"
