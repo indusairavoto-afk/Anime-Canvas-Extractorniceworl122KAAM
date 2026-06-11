@@ -20,6 +20,57 @@ const BLOCKED_RESPONSE_HEADERS = new Set([
   "x-content-type-options",
 ]);
 
+// Injected into gogoanimes.cv pages to strip the website chrome and show only the video
+const GOGO_VIDEO_ONLY = `<style>
+html,body{margin:0!important;padding:0!important;background:#000!important;overflow:hidden!important}
+/* Hide all page content by default */
+body *{visibility:hidden!important;pointer-events:none!important}
+/* Bring iframes and video elements back fullscreen */
+iframe,video{
+  visibility:visible!important;pointer-events:all!important;
+  display:block!important;position:fixed!important;
+  top:0!important;left:0!important;
+  width:100vw!important;height:100vh!important;
+  z-index:2147483647!important;border:0!important;
+}
+/* Keep buttons clickable for the auto-click script */
+a,button,[onclick]{pointer-events:all!important}
+</style>
+<script>
+(function(){
+  var clicked=false;
+  function tryClick(){
+    if(clicked)return;
+    // Try common server/play button selectors for gogoanimes.cv
+    var sel=[
+      '.anime_video_body_episodes_item.active a',
+      '.anime_video_body_episodes_item:first-child a',
+      '.servers-list li:first-child a',
+      '.server-item:first-child a',
+      'li.active a',
+      '.choose-this-server',
+      'a[class*="choose"]',
+      'a[class*="server"]',
+    ];
+    for(var i=0;i<sel.length;i++){
+      var el=document.querySelector(sel[i]);
+      if(el){el.click();clicked=true;return;}
+    }
+    // Fallback: click any link/button whose text contains "sub" or "choose"
+    var els=document.querySelectorAll('a,button');
+    for(var i=0;i<els.length;i++){
+      var t=(els[i].textContent||'').trim().toLowerCase();
+      if(t==='sub'||t.includes('choose this')||t.includes('play sub')){
+        els[i].click();clicked=true;return;
+      }
+    }
+  }
+  // Try immediately, then retry with delays to handle lazy-rendered buttons
+  [100,400,800,1500,3000].forEach(function(d){setTimeout(tryClick,d);});
+  document.addEventListener('DOMContentLoaded',function(){[0,300,800].forEach(function(d){setTimeout(tryClick,d);});});
+})();
+</script>`;
+
 // Script injected when upstream returns an error page — lets parent know immediately
 const ERROR_NOTIFY_SCRIPT = `<script>
 (function(){
@@ -77,6 +128,15 @@ router.get("/proxy", async (req, res) => {
         html = html.replace(/<head([\s>])/i, `<head$1<base href="${base}">`);
       } else {
         html = `<base href="${base}">` + html;
+      }
+
+      // For gogoanimes.cv — strip website chrome, show video only
+      if (targetUrl.hostname.includes("gogoanimes")) {
+        if (/<\/head>/i.test(html)) {
+          html = html.replace(/<\/head>/i, `${GOGO_VIDEO_ONLY}</head>`);
+        } else {
+          html = GOGO_VIDEO_ONLY + html;
+        }
       }
 
       // Neutralise frame-busting JS
