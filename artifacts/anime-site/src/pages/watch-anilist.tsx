@@ -216,7 +216,7 @@ export default function WatchAniList() {
     proxyErrRef.current = false;
   }, [animeId, currentEp, lang, server]);
 
-  // Load saved GogoAnimes slug from localStorage when anime changes
+  // Load saved GogoAnimes slug from localStorage; derive suggestion from title if none saved
   useEffect(() => {
     if (!animeId) return;
     const saved = localStorage.getItem(`na_gogo_${animeId}`) ?? "";
@@ -292,6 +292,26 @@ export default function WatchAniList() {
     localStorage.removeItem(`na_template_${animeId}`);
   };
 
+  function deriveGogoSlug(rawTitle: string): string {
+    return rawTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .trim()
+      .replace(/\s+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "");
+  }
+
+  const activateGogo = (slug?: string) => {
+    const s = (slug ?? deriveGogoSlug(title)).trim();
+    setGogoSlug(s);
+    setGogoSlugInput(s);
+    localStorage.setItem(`na_gogo_${animeId}`, s);
+    setServer("GOGO");
+    setAllServersFailed(false);
+    setIframeLoaded(false);
+  };
+
   useEffect(() => {
     if (epListRef.current) {
       const active = epListRef.current.querySelector("[data-active='true']");
@@ -301,6 +321,13 @@ export default function WatchAniList() {
 
   const totalEps = anime?.episodes ?? 0;
   const title = anime?.title.english || anime?.title.romaji || "";
+
+  // Once title is known, pre-fill the GOGO slug input with a derived suggestion if none saved
+  useEffect(() => {
+    if (!title || !animeId) return;
+    const saved = localStorage.getItem(`na_gogo_${animeId}`) ?? "";
+    if (!saved) setGogoSlugInput(deriveGogoSlug(title));
+  }, [title, animeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const native = anime?.title.native ?? "";
   const cover = anime?.coverImage.extraLarge || anime?.coverImage.large || "";
   const banner = anime?.bannerImage || cover;
@@ -511,20 +538,27 @@ export default function WatchAniList() {
                       {allServersFailed ? (
                         <>
                           <div className="text-center space-y-2">
-                            <p className="text-white/70 text-sm font-semibold tracking-wide">No servers available</p>
+                            <p className="text-white/70 text-sm font-semibold tracking-wide">HD servers unavailable</p>
                             <p className="text-white/30 text-[11px] font-mono uppercase tracking-widest">
-                              All HD servers failed for this episode
-                            </p>
-                            <p className="text-white/20 text-[10px] font-mono max-w-[260px] mt-1">
-                              This usually means the episode hasn't been indexed yet.
-                              Use <span className="text-white/50">DIRECT</span> to paste a URL from any source.
+                              Episode not yet indexed on vidsrc
                             </p>
                           </div>
                           <button
-                            onClick={() => { setServer("CUSTOM"); setAllServersFailed(false); }}
-                            className="mt-1 text-[11px] font-mono px-5 py-2 border border-white/30 text-white/60 hover:border-white hover:text-white transition-colors uppercase tracking-widest"
+                            onClick={() => activateGogo()}
+                            className="mt-1 flex items-center gap-2 text-[12px] font-mono font-bold px-6 py-3 border border-orange-400 text-orange-400 hover:bg-orange-400 hover:text-black transition-all uppercase tracking-widest"
                           >
-                            Open DIRECT →
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            Stream via GogoAnimeS
+                          </button>
+                          <p className="text-[9px] font-mono text-white/20 max-w-[260px] text-center">
+                            Slug: <span className="text-white/40">{deriveGogoSlug(title)}</span>
+                            {" · "}edit below if wrong
+                          </p>
+                          <button
+                            onClick={() => { setServer("CUSTOM"); setAllServersFailed(false); }}
+                            className="text-[10px] font-mono px-4 py-1.5 border border-white/15 text-white/30 hover:border-white/40 hover:text-white/60 transition-colors uppercase tracking-widest"
+                          >
+                            Or paste URL directly
                           </button>
                         </>
                       ) : (
