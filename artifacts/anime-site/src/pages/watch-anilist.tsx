@@ -154,7 +154,7 @@ export default function WatchAniList() {
   const [jikanLoading, setJikanLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [lang, setLang] = useState<"SUB" | "DUB">("SUB");
-  const [server, setServer] = useState<"HD-1" | "HD-2" | "HD-3" | "GOGO" | "CUSTOM">("HD-1");
+  const [server, setServer] = useState<"HD-1" | "HD-2" | "HD-3" | "GOGO" | "CUSTOM">("GOGO");
   const [customUrl, setCustomUrl] = useState("");
   const [urlTemplate, setUrlTemplate] = useState("");
   const [templateInput, setTemplateInput] = useState("");
@@ -322,11 +322,14 @@ export default function WatchAniList() {
   const totalEps = anime?.episodes ?? 0;
   const title = anime?.title.english || anime?.title.romaji || "";
 
-  // Once title is known, pre-fill the GOGO slug input with a derived suggestion if none saved
+  // Once title is known, auto-activate GOGO with derived slug (or saved slug)
   useEffect(() => {
     if (!title || !animeId) return;
     const saved = localStorage.getItem(`na_gogo_${animeId}`) ?? "";
-    if (!saved) setGogoSlugInput(deriveGogoSlug(title));
+    const slug = saved || deriveGogoSlug(title);
+    setGogoSlug(slug);
+    setGogoSlugInput(slug);
+    if (!saved) localStorage.setItem(`na_gogo_${animeId}`, slug);
   }, [title, animeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const native = anime?.title.native ?? "";
   const cover = anime?.coverImage.extraLarge || anime?.coverImage.large || "";
@@ -580,12 +583,15 @@ export default function WatchAniList() {
                           </div>
                           <div className="text-center">
                             <p className="text-white text-sm font-semibold tracking-wide">
-                              {server === "HD-1" && autoRetry > 0
+                              {server === "GOGO"
+                                ? "Connecting to GogoAnimeS…"
+                                : server === "HD-1" && autoRetry > 0
                                 ? `Trying server ${autoRetry + 1} of ${totalHd}…`
                                 : "Loading, please wait…"}
                             </p>
                             <p className="text-white/30 text-[11px] font-mono mt-1 uppercase tracking-widest">
                               Episode {currentEp} · {lang}
+                              {server === "GOGO" && gogoSlug && ` · ${gogoSlug}`}
                               {server === "HD-1" && ` · ${HD_SERVERS[autoRetry]}`}
                             </p>
                           </div>
