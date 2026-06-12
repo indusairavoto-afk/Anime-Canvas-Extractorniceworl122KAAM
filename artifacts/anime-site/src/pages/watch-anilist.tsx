@@ -556,7 +556,7 @@ export default function WatchAniList() {
                       // While fetching CDN URL, show blank so the overlay stays up
                       if (cdnLoading) return "about:blank";
                       // CDN URL resolved — embed CDN player directly (with our control bridge injected)
-                      if (cdnUrl) return `/api/proxy?url=${encodeURIComponent(cdnUrl)}`;
+                      if (cdnUrl) return `/api/proxy?url=${encodeURIComponent(cdnUrl)}&hideChrome=1`;
                       // Extraction failed — fall back to full gogoanimes.cv page
                       const gogoUrl = `https://gogoanimes.cv/${gogoSlug}-episode-${currentEp}/`;
                       return `/api/proxy?url=${encodeURIComponent(gogoUrl)}`;
