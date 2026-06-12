@@ -71,6 +71,50 @@ a,button,[onclick]{pointer-events:all!important}
 })();
 </script>`;
 
+// Injected into ALL proxied HTML pages — bridges <video> events/commands via postMessage
+// so our custom player controls can drive any CDN video player we proxy.
+const VIDEO_CONTROL_BRIDGE = `<script>
+(function(){
+  var _b=false;
+  function init(){
+    if(_b)return;
+    var v=document.querySelector('video');
+    if(!v){return;}
+    _b=true;
+    function send(){
+      try{window.parent.postMessage({
+        type:'na_video_state',
+        paused:v.paused,
+        ended:v.ended,
+        time:v.currentTime||0,
+        duration:v.duration||0,
+        volume:v.volume,
+        buffered:v.buffered.length?v.buffered.end(v.buffered.length-1):0
+      },'*');}catch(e){}
+    }
+    ['play','pause','ended','timeupdate','loadedmetadata','volumechange','seeking'].forEach(function(n){
+      v.addEventListener(n,send);
+    });
+    window.addEventListener('message',function(e){
+      if(!e.data||!e.data.na_cmd)return;
+      var c=e.data;
+      switch(c.na_cmd){
+        case'play':try{v.play();}catch(e){}break;
+        case'pause':v.pause();break;
+        case'toggle':if(v.paused){try{v.play();}catch(e){}}else{v.pause();}break;
+        case'seek':if(isFinite(c.time))v.currentTime=c.time;break;
+        case'skip':if(isFinite(c.delta))v.currentTime=Math.max(0,v.currentTime+c.delta);break;
+        case'volume':if(isFinite(c.vol))v.volume=Math.max(0,Math.min(1,c.vol));break;
+        case'query':send();break;
+      }
+    });
+    send();
+  }
+  [0,300,800,1500,3000,5000].forEach(function(d){setTimeout(init,d);});
+  document.addEventListener('DOMContentLoaded',function(){[0,300,800].forEach(function(d){setTimeout(init,d);});});
+})();
+</script>`;
+
 // Script injected when upstream returns an error page — lets parent know immediately
 const ERROR_NOTIFY_SCRIPT = `<script>
 (function(){
@@ -139,6 +183,14 @@ router.get("/proxy", async (req, res) => {
         } else {
           html = GOGO_VIDEO_ONLY + html;
         }
+      }
+
+      // Inject control bridge into ALL proxied HTML pages so our play/pause/seek
+      // controls can drive whatever <video> element the CDN player renders.
+      if (/<\/head>/i.test(html)) {
+        html = html.replace(/<\/head>/i, `${VIDEO_CONTROL_BRIDGE}</head>`);
+      } else {
+        html = VIDEO_CONTROL_BRIDGE + html;
       }
 
       // Neutralise frame-busting JS

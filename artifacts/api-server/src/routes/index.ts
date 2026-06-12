@@ -5,6 +5,7 @@ import commentsRouter from "./comments";
 import communityRouter from "./community";
 import discoveryRouter from "./discovery";
 import proxyRouter from "./proxy";
+import gogoRouter from "./gogo";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(commentsRouter);
 router.use(communityRouter);
 router.use(discoveryRouter);
 router.use(proxyRouter);
+router.use(gogoRouter);
 
 export default router;

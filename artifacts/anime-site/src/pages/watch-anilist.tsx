@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { Link, useParams, useLocation } from "wouter";
 import {
-  ArrowLeft, Search, Grid3X3, List, Play, SkipForward, SkipBack,
-  Scissors, Bookmark, BookmarkCheck, ChevronDown, MessageSquare,
-  ThumbsUp, ThumbsDown, CornerDownRight, Eye,
+  ArrowLeft, Search, Grid3X3, List, Play, Pause, SkipForward, SkipBack,
+  RotateCcw, RotateCw, Scissors, Bookmark, BookmarkCheck, ChevronDown,
+  MessageSquare, ThumbsUp, ThumbsDown, CornerDownRight, Eye,
 } from "lucide-react";
 import { useWatchlist } from "@/hooks/useWatchlist";
 import { useWatchProgress } from "@/hooks/useWatchProgress";
@@ -170,6 +170,10 @@ export default function WatchAniList() {
   const [allServersFailed, setAllServersFailed] = useState(false);
   const proxyErrRef = useRef(false); // guards onLoad flash when proxy_error fires
   const epListRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [cdnUrl, setCdnUrl] = useState<string | null>(null);
+  const [cdnLoading, setCdnLoading] = useState(false);
+  const [videoState, setVideoState] = useState({ paused: true, time: 0, duration: 0, buffered: 0 });
 
   const HD_SERVERS = ["vidsrc.to", "vidsrc.xyz", "vidsrc.icu"] as const;
   const totalHd = HD_SERVERS.length;
@@ -214,6 +218,10 @@ export default function WatchAniList() {
     setAutoRetry(0);
     setAllServersFailed(false);
     proxyErrRef.current = false;
+    setVideoState({ paused: true, time: 0, duration: 0, buffered: 0 });
+    // Reset CDN URL when anything changes so controls always match the current iframe
+    setCdnUrl(null);
+    setCdnLoading(false);
   }, [animeId, currentEp, lang, server]);
 
   // Load saved GogoAnimes slug from localStorage; derive suggestion from title if none saved
@@ -338,6 +346,46 @@ export default function WatchAniList() {
     setGogoSlugInput(slug);
     localStorage.setItem(`na_gogo_${animeId}`, slug);
   }, [title, animeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When GOGO server is selected, fetch the CDN player iframe URL from the gogoanimes.cv page
+  // so we can embed only the CDN player (with our control bridge) instead of the full site.
+  useEffect(() => {
+    if (server !== "GOGO" || !gogoSlug) { setCdnUrl(null); setCdnLoading(false); return; }
+    setCdnUrl(null);
+    setCdnLoading(true);
+    let cancelled = false;
+    fetch(`/api/gogo/cdn-url?slug=${encodeURIComponent(gogoSlug)}&ep=${currentEp}`)
+      .then((r) => r.json())
+      .then((data: { cdnUrl?: string }) => { if (!cancelled && data.cdnUrl) setCdnUrl(data.cdnUrl); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setCdnLoading(false); });
+    return () => { cancelled = true; };
+  }, [server, gogoSlug, currentEp]);
+
+  // Listen for video state updates from the proxied CDN player via postMessage bridge
+  useEffect(() => {
+    const handler = (evt: MessageEvent) => {
+      if (evt.data?.type !== "na_video_state") return;
+      setVideoState({
+        paused: evt.data.paused ?? true,
+        time: evt.data.time ?? 0,
+        duration: evt.data.duration ?? 0,
+        buffered: evt.data.buffered ?? 0,
+      });
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  // Send a command to the CDN player iframe via postMessage
+  const sendCmd = (cmd: Record<string, unknown>) => {
+    iframeRef.current?.contentWindow?.postMessage(cmd, "*");
+  };
+  const togglePlay = () => sendCmd({ na_cmd: "toggle" });
+  const skip10Back = () => sendCmd({ na_cmd: "skip", delta: -10 });
+  const skip10Fwd = () => sendCmd({ na_cmd: "skip", delta: 10 });
+  const seekTo = (time: number) => sendCmd({ na_cmd: "seek", time });
+
   const native = anime?.title.native ?? "";
   const cover = anime?.coverImage.extraLarge || anime?.coverImage.large || "";
   const banner = anime?.bannerImage || cover;
@@ -499,11 +547,17 @@ export default function WatchAniList() {
             {anime ? (
               <>
                 <iframe
-                  key={`${animeId}-${anime.idMal ?? "al"}-${currentEp}-${lang}-${server}-${autoRetry}-${server === "CUSTOM" ? customUrl : ""}-${server === "GOGO" ? gogoSlug : ""}`}
+                  ref={iframeRef}
+                  key={`${animeId}-${anime.idMal ?? "al"}-${currentEp}-${lang}-${server}-${autoRetry}-${server === "CUSTOM" ? customUrl : ""}-${server === "GOGO" ? (cdnLoading ? "loading" : (cdnUrl ?? "fallback")) : ""}`}
                   src={(() => {
                     if (server === "CUSTOM") return customUrl ? `/api/proxy?url=${encodeURIComponent(customUrl)}` : "about:blank";
                     if (server === "GOGO") {
                       if (!gogoSlug) return "about:blank";
+                      // While fetching CDN URL, show blank so the overlay stays up
+                      if (cdnLoading) return "about:blank";
+                      // CDN URL resolved — embed CDN player directly (with our control bridge injected)
+                      if (cdnUrl) return `/api/proxy?url=${encodeURIComponent(cdnUrl)}`;
+                      // Extraction failed — fall back to full gogoanimes.cv page
                       const gogoUrl = `https://gogoanimes.cv/${gogoSlug}-episode-${currentEp}/`;
                       return `/api/proxy?url=${encodeURIComponent(gogoUrl)}`;
                     }
@@ -536,9 +590,17 @@ export default function WatchAniList() {
                   referrerPolicy="no-referrer"
                   title={`${title} Episode ${currentEp}`}
                   onLoad={() => {
+                    // Ignore about:blank that loads while GOGO fetches the CDN URL
+                    if (server === "GOGO" && cdnLoading) return;
                     // 200 ms grace period — lets proxy_error postMessage fire first
                     setTimeout(() => {
-                      if (!proxyErrRef.current) setIframeLoaded(true);
+                      if (!proxyErrRef.current) {
+                        setIframeLoaded(true);
+                        // Ask the CDN player for initial state so our controls reflect reality
+                        if (server === "GOGO") {
+                          setTimeout(() => sendCmd({ na_cmd: "query" }), 600);
+                        }
+                      }
                     }, 200);
                   }}
                 />
@@ -590,15 +652,17 @@ export default function WatchAniList() {
                           </div>
                           <div className="text-center">
                             <p className="text-white text-sm font-semibold tracking-wide">
-                              {server === "GOGO"
-                                ? "Connecting to GogoAnimeS…"
+                              {server === "GOGO" && cdnLoading
+                                ? "Fetching stream link…"
+                                : server === "GOGO"
+                                ? (cdnUrl ? "Loading stream…" : "Connecting to GogoAnimeS…")
                                 : server === "HD-1" && autoRetry > 0
                                 ? `Trying server ${autoRetry + 1} of ${totalHd}…`
                                 : "Loading, please wait…"}
                             </p>
                             <p className="text-white/30 text-[11px] font-mono mt-1 uppercase tracking-widest">
                               Episode {currentEp} · {lang}
-                              {server === "GOGO" && gogoSlug && ` · ${gogoSlug}`}
+                              {server === "GOGO" && gogoSlug && ` · ${gogoSlug.toUpperCase()}`}
                               {server === "HD-1" && ` · ${HD_SERVERS[autoRetry]}`}
                             </p>
                           </div>
@@ -625,9 +689,37 @@ export default function WatchAniList() {
             If the episode is not working, please try a different server below.
           </div>
 
+          {/* Seek bar — shown when GOGO has bridged video state */}
+          {server === "GOGO" && videoState.duration > 0 && (
+            <div
+              className="relative h-1 bg-white/10 cursor-pointer group"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                seekTo(((e.clientX - rect.left) / rect.width) * videoState.duration);
+              }}
+            >
+              {/* Buffered */}
+              <div
+                className="absolute inset-y-0 left-0 bg-white/20"
+                style={{ width: `${Math.min(100, (videoState.buffered / videoState.duration) * 100)}%` }}
+              />
+              {/* Played */}
+              <div
+                className="absolute inset-y-0 left-0 bg-orange-500"
+                style={{ width: `${Math.min(100, (videoState.time / videoState.duration) * 100)}%` }}
+              />
+              {/* Scrub thumb */}
+              <div
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-orange-500 opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
+                style={{ left: `${Math.min(100, (videoState.time / videoState.duration) * 100)}%` }}
+              />
+            </div>
+          )}
+
           {/* Player control bar */}
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/5">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              {/* Prev episode */}
               {currentEp > 1 && (
                 <Link href={`/watch/al/${animeId}/${currentEp - 1}`}>
                   <button className="p-1.5 hover:bg-white/10 rounded transition-colors" title="Previous episode">
@@ -635,11 +727,51 @@ export default function WatchAniList() {
                   </button>
                 </Link>
               )}
-              <Link href={`/watch/al/${animeId}/${currentEp}`}>
-                <button className="p-1.5 hover:bg-white/10 rounded transition-colors">
-                  <Play className="w-4 h-4 text-white/50 hover:text-white fill-current" />
+
+              {/* Rewind 10 s — only when our bridge is active */}
+              {server === "GOGO" && cdnUrl && (
+                <button
+                  onClick={skip10Back}
+                  className="p-1.5 hover:bg-white/10 rounded transition-colors flex items-center gap-0.5"
+                  title="-10 seconds"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-white/50 hover:text-white" />
+                  <span className="text-[8px] font-mono text-white/30">10</span>
                 </button>
-              </Link>
+              )}
+
+              {/* Play / Pause */}
+              {server === "GOGO" && cdnUrl ? (
+                <button
+                  onClick={togglePlay}
+                  className="p-1.5 hover:bg-white/10 rounded transition-colors"
+                  title={videoState.paused ? "Play" : "Pause"}
+                >
+                  {videoState.paused
+                    ? <Play className="w-4 h-4 text-white fill-current" />
+                    : <Pause className="w-4 h-4 text-white" />}
+                </button>
+              ) : (
+                <Link href={`/watch/al/${animeId}/${currentEp}`}>
+                  <button className="p-1.5 hover:bg-white/10 rounded transition-colors">
+                    <Play className="w-4 h-4 text-white/50 hover:text-white fill-current" />
+                  </button>
+                </Link>
+              )}
+
+              {/* Forward 10 s — only when our bridge is active */}
+              {server === "GOGO" && cdnUrl && (
+                <button
+                  onClick={skip10Fwd}
+                  className="p-1.5 hover:bg-white/10 rounded transition-colors flex items-center gap-0.5"
+                  title="+10 seconds"
+                >
+                  <RotateCw className="w-3.5 h-3.5 text-white/50 hover:text-white" />
+                  <span className="text-[8px] font-mono text-white/30">10</span>
+                </button>
+              )}
+
+              {/* Next episode */}
               {(totalEps === 0 || currentEp < totalEps) && (
                 <Link href={`/watch/al/${animeId}/${currentEp + 1}`}>
                   <button className="p-1.5 hover:bg-white/10 rounded transition-colors" title="Next episode">
@@ -647,7 +779,22 @@ export default function WatchAniList() {
                   </button>
                 </Link>
               )}
-              <button className="p-1.5 hover:bg-white/10 rounded transition-colors">
+
+              {/* Time display */}
+              {server === "GOGO" && videoState.duration > 0 && (
+                <span className="ml-1 text-[10px] font-mono text-white/30 tabular-nums">
+                  {(() => {
+                    const fmt = (s: number) => {
+                      const m = Math.floor(s / 60);
+                      const sec = Math.floor(s % 60);
+                      return `${m}:${sec.toString().padStart(2, "0")}`;
+                    };
+                    return `${fmt(videoState.time)} / ${fmt(videoState.duration)}`;
+                  })()}
+                </span>
+              )}
+
+              <button className="p-1.5 hover:bg-white/10 rounded transition-colors ml-1">
                 <Scissors className="w-4 h-4 text-white/30" />
               </button>
             </div>
