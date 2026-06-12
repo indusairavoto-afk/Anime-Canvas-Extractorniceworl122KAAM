@@ -20,7 +20,14 @@ function normalizeUrl(url: string): string {
 
 /**
  * GET /api/gogo/cdn-url?slug=...&ep=...
- * Fetches the gogoanimes.cv episode page and extracts the CDN player iframe URL.
+ * Fetches the gogoanimes.cv episode page and extracts the CDN player iframe URL
+ * (usually gogoanime.com.by/streaming.php).  We embed this URL directly through
+ * our proxy so CDN_VIDEO_FULLSCREEN can inject into it and make the video fullscreen.
+ *
+ * Note: a two-step extraction (streaming.php → inner player URL) was tried but
+ * returned unreliable episode IDs from static HTML — the inner player URL is set
+ * dynamically by player JS, so the static scrape grabbed the wrong ID and caused
+ * 404 errors.  Sticking to step-1 (streaming.php) is the safe approach.
  */
 router.get("/gogo/cdn-url", async (req, res) => {
   const slug = req.query.slug as string | undefined;
@@ -47,16 +54,14 @@ router.get("/gogo/cdn-url", async (req, res) => {
 
     const html = await upstream.text();
 
-    // Pattern 1: data-video="..." attribute on server-list items (most common GogoAnime pattern).
-    // The value may be a direct URL, a protocol-relative URL, or an HTML-entity-encoded
-    // <iframe src="..."> string — handle all three.
+    // Pattern 1: data-video="..." attribute — may be a direct URL or an HTML-entity-encoded
+    // <iframe src="..."> string (both variants seen in the wild).
     const m1 = html.match(/data-video=["']([^"']+)["']/);
     if (m1?.[1]) {
       const raw = m1[1];
       if (raw.startsWith("http") || raw.startsWith("//")) {
         return res.json({ cdnUrl: normalizeUrl(raw), via: "data-video-url" });
       }
-      // HTML-entity-encoded iframe string — decode and extract src
       const decoded = raw
         .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
         .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
@@ -74,7 +79,7 @@ router.get("/gogo/cdn-url", async (req, res) => {
     );
     if (m3?.[1]) return res.json({ cdnUrl: normalizeUrl(m3[1]), via: "iframe-cdn" });
 
-    // Pattern 4: any external iframe (not gogoanimes.cv itself) — protocol-relative or absolute
+    // Pattern 4: any external iframe (not gogoanimes.cv itself)
     const m4 = html.match(
       /<iframe[^>]+src=["']((?:https?:)?\/\/(?!(?:www\.)?gogoanimes)[^"']+)["'][^>]*>/i,
     );

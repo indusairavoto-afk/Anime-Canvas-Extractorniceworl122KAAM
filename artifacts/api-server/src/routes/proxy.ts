@@ -73,24 +73,39 @@ a,button,[onclick]{pointer-events:all!important}
 
 // Injected when proxy is called with &hideChrome=1 — strips all page UI and makes the
 // <video> element fill the entire viewport. Used for CDN player pages (e.g. streaming.php).
+// CSS alone is not enough: JW Player sets inline styles and transform on ancestors (which
+// breaks position:fixed), so JS uses setProperty(...,'important') — the only way to beat
+// both high-specificity stylesheets AND inline styles set by the player.
+// Injected when proxy is called with &hideChrome=1.
+// CSS-only: hides site navigation/header/footer without touching the video player.
+// The streaming.php page renders the player via player2.js (JavaScript-driven),
+// so any JS that tries to find and fullscreen <video> runs before the player exists
+// and breaks things. We hide only the known GoGo site-chrome CSS selectors and let
+// the player render naturally inside our <iframe> which already fills the player area.
 const CDN_VIDEO_FULLSCREEN = `<style>
-html,body{margin:0!important;padding:0!important;background:#000!important;overflow:hidden!important}
-body>*:not(script):not(style){visibility:hidden!important;pointer-events:none!important}
-/* Make any video element fill the viewport */
-video{
-  visibility:visible!important;pointer-events:all!important;
-  display:block!important;position:fixed!important;
-  top:0!important;left:0!important;
+html,body{margin:0!important;padding:0!important;background:#000!important;}
+/* Hide GoGoAnime site navigation, header, footer — but leave the player alone */
+header,footer,nav,.header,.footer,.nav,.menu,.preheader,.topbar,
+[id="header"],[id="footer"],[id="nav"],[id="navigation"],
+[id="menu"],[id="top-bar"],[id="preheader"],
+[class*="-header"],[class*="-footer"],[class*="-nav"],
+[class*="header-"],[class*="footer-"],[class*="nav-"],
+.site-header,.site-footer,.site-nav,.top-bar,.navigation,
+.anime_info,.anime_info_body,.recent-release,
+.right-side,.left-side,aside{
+  display:none!important;
+}
+/* Let the player container fill available space */
+#player,#main-wrapper,#content,.content-wrapper,.player-wrap,.play-video{
   width:100vw!important;height:100vh!important;
   max-width:none!important;max-height:none!important;
-  z-index:2147483646!important;
-  object-fit:contain!important;background:#000!important;
+  margin:0!important;padding:0!important;
 }
-/* Also show any player wrapper that contains video */
-video,video *,
-[class*="player"],[class*="Player"],[id*="player"],[id*="Player"],
-[class*="jw"],[class*="jwplayer"],[id*="jw"]{
-  visibility:visible!important;pointer-events:all!important;
+/* Make the player iframe/video fill its container */
+#player iframe,#player video,#content iframe,#content video,
+.player-wrap iframe,.player-wrap video{
+  width:100%!important;height:100%!important;
+  display:block!important;
 }
 </style>`;
 
