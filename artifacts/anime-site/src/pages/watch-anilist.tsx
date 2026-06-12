@@ -486,10 +486,10 @@ export default function WatchAniList() {
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Player */}
           <div className="w-full aspect-video bg-black relative overflow-hidden">
-            {anime?.idMal ? (
+            {anime ? (
               <>
                 <iframe
-                  key={`${anime.idMal}-${currentEp}-${lang}-${server}-${server === "HD-1" ? autoRetry : ""}-${server === "CUSTOM" ? customUrl : ""}-${server === "GOGO" ? gogoSlug : ""}`}
+                  key={`${animeId}-${anime.idMal ?? "al"}-${currentEp}-${lang}-${server}-${autoRetry}-${server === "CUSTOM" ? customUrl : ""}-${server === "GOGO" ? gogoSlug : ""}`}
                   src={(() => {
                     if (server === "CUSTOM") return customUrl ? `/api/proxy?url=${encodeURIComponent(customUrl)}` : "about:blank";
                     if (server === "GOGO") {
@@ -497,15 +497,25 @@ export default function WatchAniList() {
                       const gogoUrl = `https://gogoanimes.cv/${gogoSlug}-episode-${currentEp}/`;
                       return `/api/proxy?url=${encodeURIComponent(gogoUrl)}`;
                     }
-                    const malId = anime.idMal;
+                    const malId = anime.idMal ?? null;
                     const dub = lang === "DUB";
                     const idx = server === "HD-3" ? 2 : server === "HD-2" ? 1 : autoRetry;
-                    const rawSrc =
-                      idx === 2
-                        ? `https://vidsrc.icu/embed/anime/${malId}/${currentEp}`
-                        : idx === 1
+                    // Use MAL-ID URLs when available; fall back to AniList-ID URLs so shows
+                    // without a MAL link still play instead of showing a black screen.
+                    let rawSrc: string;
+                    if (idx === 0) {
+                      rawSrc = malId
+                        ? `https://vidsrc.to/embed/anime/mal/${malId}?e=${currentEp}${dub ? "&type=dub" : ""}`
+                        : `https://vidsrc.xyz/embed/anime/anilist/${animeId}/${currentEp}${dub ? "?type=dub" : ""}`;
+                    } else if (idx === 1) {
+                      rawSrc = malId
                         ? `https://vidsrc.xyz/embed/anime/mal/${malId}/${currentEp}${dub ? "?type=dub" : ""}`
-                        : `https://vidsrc.to/embed/anime/mal/${malId}?e=${currentEp}${dub ? "&type=dub" : ""}`;
+                        : `https://vidsrc.xyz/embed/anime/anilist/${animeId}/${currentEp}${dub ? "?type=dub" : ""}`;
+                    } else {
+                      rawSrc = malId
+                        ? `https://vidsrc.icu/embed/anime/${malId}/${currentEp}`
+                        : `https://vidsrc.icu/embed/anime/anilist/${animeId}/${currentEp}`;
+                    }
                     return `/api/proxy?url=${encodeURIComponent(rawSrc)}`;
                   })()}
                   className="w-full h-full"
