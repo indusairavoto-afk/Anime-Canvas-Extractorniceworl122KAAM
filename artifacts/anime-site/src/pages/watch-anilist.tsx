@@ -295,7 +295,8 @@ export default function WatchAniList() {
   function deriveGogoSlug(rawTitle: string): string {
     return rawTitle
       .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
+      // Remove special chars WITHOUT inserting a space — so "Re:ZERO" → "rezero" not "re zero"
+      .replace(/[^a-z0-9\s-]/g, "")
       .trim()
       .replace(/\s+/g, "-")
       .replace(/-+/g, "-")
@@ -322,14 +323,20 @@ export default function WatchAniList() {
   const totalEps = anime?.episodes ?? 0;
   const title = anime?.title.english || anime?.title.romaji || "";
 
-  // Once title is known, auto-activate GOGO with derived slug (or saved slug)
+  // Once title is known, auto-activate GOGO with derived slug (or user-saved slug)
   useEffect(() => {
     if (!title || !animeId) return;
     const saved = localStorage.getItem(`na_gogo_${animeId}`) ?? "";
-    const slug = saved || deriveGogoSlug(title);
+    const derived = deriveGogoSlug(title);
+    // If saved slug matches what the OLD algorithm would have produced
+    // (special chars → space → hyphen), replace it with the corrected derivation.
+    const oldDerived = title
+      .toLowerCase().replace(/[^a-z0-9\s]/g, " ").trim()
+      .replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+    const slug = !saved || saved === oldDerived ? derived : saved;
     setGogoSlug(slug);
     setGogoSlugInput(slug);
-    if (!saved) localStorage.setItem(`na_gogo_${animeId}`, slug);
+    localStorage.setItem(`na_gogo_${animeId}`, slug);
   }, [title, animeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const native = anime?.title.native ?? "";
   const cover = anime?.coverImage.extraLarge || anime?.coverImage.large || "";
